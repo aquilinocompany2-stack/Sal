@@ -1,0 +1,74 @@
+workflows:
+  # ---------- 1) TEST: debug APK, gumagamit ng Google TEST ads ----------
+  android-debug:
+    name: Calculator - Debug APK (live ads)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 20
+      java: 21
+      vars:
+        ADMOB_APP_ID: "ca-app-pub-8913021910489659~2354381653"
+        ADMOB_REWARDED_UNIT_ID: "ca-app-pub-8913021910489659/5583180229"
+    scripts:
+      - name: Gawin ang Capacitor project
+        script: |
+          mkdir -p www
+          cp index.html www/index.html
+          sed -i.bak "s#ca-app-pub-3940256099942544/5224354917#$ADMOB_REWARDED_UNIT_ID#" www/index.html
+          rm -f www/index.html.bak
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-community/admob@7
+          npx cap init Calculator com.yourname.calculator --web-dir=www
+      - name: Idagdag ang Android + AdMob App ID
+        script: |
+          npx cap add android
+          sed -i.bak "s#</application>#<meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"$ADMOB_APP_ID\"/></application>#" android/app/src/main/AndroidManifest.xml
+          npx cap sync android
+      - name: I-build ang APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
+
+  # ---------- 2) RELEASE: signed AAB para sa Play Store, totoong ads ----------
+  # Kailangan muna sa Codemagic:
+  #  Android keystore sa Team settings > Code signing identities, reference name: calculator_keystore
+  android-release:
+    name: Calculator - Release AAB (live ads)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 20
+      java: 21
+      vars:
+        ADMOB_APP_ID: "ca-app-pub-8913021910489659~2354381653"
+        ADMOB_REWARDED_UNIT_ID: "ca-app-pub-8913021910489659/5583180229"
+      android_signing:
+        - calculator_keystore
+    scripts:
+      - name: Gawin ang Capacitor project
+        script: |
+          mkdir -p www
+          cp index.html www/index.html
+          sed -i.bak "s#ca-app-pub-3940256099942544/5224354917#$ADMOB_REWARDED_UNIT_ID#" www/index.html
+          rm -f www/index.html.bak
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-community/admob@7
+          npx cap init Calculator com.yourname.calculator --web-dir=www
+      - name: Idagdag ang Android + AdMob App ID
+        script: |
+          npx cap add android
+          sed -i.bak "s#</application>#<meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"$ADMOB_APP_ID\"/></application>#" android/app/src/main/AndroidManifest.xml
+          sed -i.bak "s/versionCode 1/versionCode $BUILD_NUMBER/" android/app/build.gradle
+          npx cap sync android
+      - name: I-build at i-sign ang AAB
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease
+          jarsigner -keystore "$CM_KEYSTORE_PATH" -storepass "$CM_KEYSTORE_PASSWORD" -keypass "$CM_KEY_PASSWORD" app/build/outputs/bundle/release/app-release.aab "$CM_KEY_ALIAS"
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab

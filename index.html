@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculator</title>
+<style>
+:root{--bg:#e9ecef;--body:#1f2a37;--screen:#c9d8c5;--ink:#1c2b1f;--key:#f7f7f5;--keytx:#1f2a37;--op:#2f6fed;--optx:#fff;--clr:#d9534f;--eq:#1f9d63;--shadow:#11182733}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--body:#0b0f14;--key:#232c38;--keytx:#eef1f4;--shadow:#000}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);display:flex;align-items:center;justify-content:center;font-family:"Trebuchet MS",system-ui,sans-serif;padding:env(safe-area-inset-top,0) 12px env(safe-area-inset-bottom,0)}
+.calc{width:100%;max-width:340px;background:var(--body);border-radius:22px;padding:16px;box-shadow:0 14px 30px var(--shadow)}
+.screen{background:var(--screen);color:var(--ink);border-radius:10px;padding:10px 14px;text-align:right;min-height:84px;display:flex;flex-direction:column;justify-content:flex-end;font-family:"Courier New",monospace}
+.hist{font-size:14px;opacity:.65;min-height:18px;overflow:hidden;white-space:nowrap}
+.cur{font-size:36px;font-weight:700;overflow-x:auto;white-space:nowrap}
+.credits{display:flex;justify-content:space-between;align-items:center;color:#cfd6df;font-size:13px;margin:10px 2px}
+.credits button{background:none;border:1px solid #6b7686;color:#cfd6df;border-radius:14px;padding:4px 10px;font-size:12px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.grid button{height:62px;border:0;border-radius:12px;font-size:24px;font-weight:700;background:var(--key);color:var(--keytx);cursor:pointer;box-shadow:0 3px 0 #0003}
+.grid button:active{transform:translateY(2px);box-shadow:0 1px 0 #0003}
+.op{background:var(--op)!important;color:var(--optx)!important}
+.clr{background:var(--clr)!important;color:#fff!important}
+.eq{background:var(--eq)!important;color:#fff!important}
+.zero{grid-column:span 2}
+button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+.modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.on{display:flex}
+.box{background:var(--key);color:var(--keytx);border-radius:16px;padding:22px;max-width:320px;width:100%;text-align:center}
+.box h2{margin:0 0 8px;font-size:20px}
+.box p{margin:0 0 16px;line-height:1.4}
+.box button{width:100%;padding:13px;border:0;border-radius:10px;font-size:16px;font-weight:700;background:var(--op);color:#fff;cursor:pointer;margin-top:8px}
+.box button.ghost{background:none;color:inherit;border:1px solid #8884}
+.box button:disabled{opacity:.6}
+.bar{height:8px;background:#8883;border-radius:4px;overflow:hidden;margin:12px 0}
+.bar i{display:block;height:100%;width:0;background:var(--eq)}
+</style>
+</head>
+<body>
+<main class="calc">
+  <div class="screen" aria-live="polite">
+    <div class="hist" id="hist"></div>
+    <div class="cur" id="cur">0</div>
+  </div>
+  <div class="credits">
+    <span>Natitirang kuwenta: <b id="credits">5</b></span>
+    <button id="getMore" type="button">Manood ng ad (+5)</button>
+  </div>
+  <div class="grid">
+    <button class="clr" data-k="C">C</button>
+    <button data-k="del" aria-label="Burahin">⌫</button>
+    <button class="op" data-k="÷">÷</button>
+    <button class="op" data-k="×">×</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button class="op" data-k="-">−</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button class="op" data-k="+">+</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button class="eq" data-k="=" style="grid-row:span 2;height:auto">=</button>
+    <button class="zero" data-k="0">0</button><button data-k=".">.</button>
+  </div>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="box" id="box"></div>
+</div>
+
+<script>
+/* ============ REWARDED AD ============
+   Sa Capacitor app: gumagamit ng @capacitor-community/admob.
+   Sa browser: simulated 5-segundong ad para sa testing.
+   PALITAN ang AD_UNIT_ID ng sarili mong AdMob rewarded ad unit bago i-publish. */
+const AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"; // Google TEST ID (Android)
+const REWARD_CREDITS = 5;
+const FREE_CREDITS = 5;
+
+const Ads = {
+  get admob(){ return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob; },
+  ready:false,
+  async init(){
+    if(!this.admob) return;
+    try{ await this.admob.initialize({}); this.ready=true; }catch(e){ console.warn("AdMob init failed",e); }
+  },
+  // Nagre-resolve ng true kung nakuha ang reward
+  async showRewarded(){
+    if(this.admob && this.ready){
+      try{
+        await this.admob.prepareRewardVideoAd({ adId: AD_UNIT_ID });
+        const reward = await this.admob.showRewardVideoAd();
+        return !!reward;
+      }catch(e){ console.warn("Rewarded ad error",e); return false; }
+    }
+    return this.simulate();
+  },
+  simulate(){
+    return new Promise(resolve=>{
+      const box=document.getElementById("box");
+      let t=5;
+      box.innerHTML='<h2>Sample ad</h2><p>Simulated ito sa browser. Sa app, totoong rewarded ad ang lalabas.</p><div class="bar"><i id="bar"></i></div><button id="adBtn" disabled>Maghintay… <span id="sec">5</span>s</button><button class="ghost" id="adX">Isara (walang reward)</button>';
+      open();
+      const iv=setInterval(()=>{
+        t--; document.getElementById("sec").textContent=t;
+        document.getElementById("bar").style.width=((5-t)/5*100)+"%";
+        if(t<=0){ clearInterval(iv); const b=document.getElementById("adBtn"); b.disabled=false; b.textContent="Kunin ang reward"; b.onclick=()=>{close();resolve(true)}; }
+      },1000);
+      document.getElementById("adX").onclick=()=>{clearInterval(iv);close();resolve(false)};
+    });
+  }
+};
+
+/* ============ MODAL ============ */
+const modal=document.getElementById("modal"), box=document.getElementById("box");
+function open(){modal.classList.add("on")}
+function close(){modal.classList.remove("on")}
+
+/* ============ CREDITS ============ */
+let credits=FREE_CREDITS;
+const creditsEl=document.getElementById("credits");
+function setCredits(n){credits=n;creditsEl.textContent=n}
+
+async function watchAd(){
+  const ok=await Ads.showRewarded();
+  if(ok){ setCredits(credits+REWARD_CREDITS); }
+  else { box.innerHTML='<h2>Walang reward</h2><p>Kailangang tapusin ang ad para makakuha ng dagdag na kuwenta.</p><button id="ok">OK</button>'; open(); document.getElementById("ok").onclick=close; }
+}
+function showLimit(){
+  box.innerHTML='<h2>Naubos na ang kuwenta</h2><p>Manood ng maikling ad para makakuha ng '+REWARD_CREDITS+' pang kuwenta.</p><button id="w">Manood ng ad</button><button class="ghost" id="c">Hindi muna</button>';
+  open();
+  document.getElementById("w").onclick=()=>{close();watchAd()};
+  document.getElementById("c").onclick=close;
+}
+document.getElementById("getMore").onclick=watchAd;
+
+/* ============ CALCULATOR ============ */
+let cur="0", prev=null, op=null, fresh=false;
+const curEl=document.getElementById("cur"), histEl=document.getElementById("hist");
+const show=()=>{curEl.textContent=cur; histEl.textContent=prev!==null&&op?prev+" "+op:""};
+
+function compute(a,b,o){
+  a=parseFloat(a); b=parseFloat(b);
+  let r;
+  if(o==="+")r=a+b; else if(o==="-")r=a-b; else if(o==="×")r=a*b;
+  else if(o==="÷"){ if(b===0) return null; r=a/b; }
+  return String(parseFloat(r.toPrecision(12)));
+}
+
+function press(k){
+  if(/^[0-9]$/.test(k)){
+    if(fresh||cur==="0"){cur=k;fresh=false}else if(cur.replace(/[-.]/g,"").length<12)cur+=k;
+  }else if(k==="."){
+    if(fresh){cur="0.";fresh=false}else if(!cur.includes("."))cur+=".";
+  }else if(k==="C"){cur="0";prev=null;op=null;fresh=false;
+  }else if(k==="del"){
+    if(!fresh){cur=cur.length>1?cur.slice(0,-1):"0"; if(cur==="-")cur="0"}
+  }else if(["+","-","×","÷"].includes(k)){
+    if(op&&!fresh){
+      if(credits<=0) return showLimit();
+      const r=compute(prev,cur,op);
+      if(r===null){cur="Error";prev=null;op=null;fresh=true;return show()}
+      setCredits(credits-1); prev=r; cur=r;
+    }else prev=cur;
+    op=k; fresh=true;
+  }else if(k==="="){
+    if(!op||prev===null) return;
+    if(credits<=0) return showLimit();
+    const r=compute(prev,cur,op);
+    if(r===null){cur="Error";}
+    else{ histEl.textContent=prev+" "+op+" "+cur+" ="; setCredits(credits-1); cur=r; }
+    prev=null; op=null; fresh=true; curEl.textContent=cur; return;
+  }
+  show();
+}
+document.querySelector(".grid").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(b) press(b.dataset.k);
+});
+document.addEventListener("keydown",e=>{
+  if(modal.classList.contains("on")) return;
+  const m={"*":"×","/":"÷","Enter":"=","Backspace":"del","Escape":"C"};
+  const k=m[e.key]||e.key;
+  if(/^[0-9.+\-=×÷]$/.test(k)||k==="del"||k==="C"){e.preventDefault();press(k)}
+});
+Ads.init(); show();
+</script>
+</body>
+</html>
